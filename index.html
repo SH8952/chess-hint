@@ -32,13 +32,19 @@ label{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:14px}
 #promo div{display:flex;gap:8px;width:100%;max-width:360px}
 footer{font-size:11px;color:#8b93a1;margin-top:12px;text-align:center}
 footer a{color:#8b93a1}
+body.mini{padding:4px}
+.mini #status{font-size:14px;min-height:0;padding:3px}
+.mini #wrap{width:min(100%,max(200px,calc(100vh - 118px)));width:min(100%,max(200px,calc(100dvh - 118px)))}
+.mini .row{margin-top:4px}
+.mini button{padding:9px 2px;font-size:14px}
+.mini label,.mini #info,.mini footer{display:none}
 </style>
 </head>
 <body>
 <div id="status">불러오는 중…</div>
 <div id="wrap"><div id="board"></div><svg id="arrow" viewBox="0 0 8 8"></svg></div>
 <div class="row"><button id="hint" class="main">힌트</button><button id="undo">되돌리기</button></div>
-<div class="row"><button id="newW">새 게임 (내가 백)</button><button id="newB">새 게임 (내가 흑)</button></div>
+<div class="row"><button id="newW">새 게임 (내가 백)</button><button id="newB">새 게임 (내가 흑)</button><button id="mini">미니 모드</button></div>
 <label><input type="checkbox" id="auto"> 정답을 바로 보기</label>
 <div id="info"></div>
 <div id="promo"><div><button data-p="q">퀸</button><button data-p="r">룩</button><button data-p="b">비숍</button><button data-p="n">나이트</button></div></div>
@@ -144,8 +150,8 @@ function render(){
   $('arrow').innerHTML=arrow;
   $('status').textContent=over?(game.isCheckmate()?(game.turn()===me?'체크메이트 — 졌습니다':'🎉 체크메이트 — 이겼습니다!'):'무승부입니다'):
     !ready?'엔진 준비 중…':mine?(best?'내 차례':'내 차례 · 계산 중…')+(game.inCheck()?' · 체크!':''):'오스카가 둔 수를 옮겨 주세요';
-  $('hint').disabled=!mine||!best||level>=3;
-  $('hint').textContent=['힌트 1: 위험 확인','힌트 2: 움직일 말','힌트 3: 정답 보기','정답 표시 중'][level];
+  $('hint').disabled=!mine||!best;
+  $('hint').textContent=['힌트 1: 위험 확인','힌트 2: 움직일 말','힌트 3: 정답 보기','추천대로 두기'][level];
   $('undo').disabled=!game.history().length;
   const info=[];
   if(mine){
@@ -170,7 +176,16 @@ $('board').onclick=e=>{
   }
   const p=game.get(s);sel=p&&p.color===game.turn()&&s!==sel?s:null;render();
 };
-$('hint').onclick=()=>{level++;render()};
+$('hint').onclick=()=>{
+  if(level>=3)return play(best.from,best.to,best.promotion);
+  level++;render();
+};
+function setMini(on){
+  document.body.classList.toggle('mini',on);$('mini').textContent=on?'전체 보기':'미니 모드';
+  try{localStorage.setItem('chessHintMini',on?'1':'')}catch(e){}
+}
+$('mini').onclick=()=>setMini(!document.body.classList.contains('mini'));
+try{setMini(!!localStorage.getItem('chessHintMini'))}catch(e){}
 $('undo').onclick=()=>{game.undo();sel=null;level=$('auto').checked?3:0;save();analyze()};
 function newGame(c){
   if(game.history().length&&!confirm('진행 중인 판을 지우고 새로 시작할까요?'))return;
