@@ -42,6 +42,7 @@ body.mini{padding:4px}
 [hidden]{display:none!important}
 #syncMsg:empty{display:none}
 body.linked #newW,body.linked #newB{display:none}
+body.linked #mini{flex:0 0 50%;margin:0 auto}
 #syncRow:has(#link[hidden]){display:none}
 #syncMsg{font-size:13px;text-align:center;margin-top:4px;color:#b8c2d1}
 #calib{position:fixed;inset:0;background:#000d;display:none;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:8px;z-index:5}
@@ -57,6 +58,7 @@ body.linked #newW,body.linked #newB{display:none}
 <div class="row" id="syncRow"><button id="link" hidden>듀오링고 화면 연결</button><button id="recal" hidden>판 다시 지정</button><button id="find" hidden>체스판 자동 찾기</button></div>
 <div id="syncMsg"></div>
 <label><input type="checkbox" id="auto"> 정답을 바로 보기</label>
+<label><input type="checkbox" id="high"> 고득점 모드 (내 말 지키며 잡기 우선)</label>
 <div id="info"></div>
 <div id="calib"><div id="calibText"></div><canvas id="calibCanvas"></canvas><div class="row"><button id="calibAuto">체스판 자동 찾기</button><button id="calibRetry">다시 찍기</button><button id="calibOk" class="main">확인</button></div></div>
 <div id="promo"><div><button data-p="q">퀸</button><button data-p="r">룩</button><button data-p="b">비숍</button><button data-p="n">나이트</button></div></div>
@@ -64,29 +66,34 @@ body.linked #newW,body.linked #newB{display:none}
 <script type="module">
 import {Chess} from './chess.js';
 import {initSync} from './sync.js';
+import {pick} from './score.js';
 const $=id=>document.getElementById(id);
 const GLYPH={p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'},NAME={p:'폰',n:'나이트',b:'비숍',r:'룩',q:'퀸',k:'킹'},VAL={p:1,n:3,b:3,r:5,q:9,k:100};
 let game=new Chess(),me='w',sel=null,best=null,level=0,pending=null;
 
 /* 저장 */
-function save(){try{localStorage.setItem('chessHint',JSON.stringify({me,auto:$('auto').checked,moves:game.history()}))}catch(e){}}
-function load(){try{const s=JSON.parse(localStorage.getItem('chessHint'));if(!s)return;me=s.me;$('auto').checked=s.auto;s.moves.forEach(m=>game.move(m))}catch(e){game=new Chess()}}
+function save(){try{localStorage.setItem('chessHint',JSON.stringify({me,auto:$('auto').checked,high:$('high').checked,moves:game.history()}))}catch(e){}}
+function load(){try{const s=JSON.parse(localStorage.getItem('chessHint'));if(!s)return;me=s.me;$('auto').checked=s.auto;$('high').checked=!!s.high;s.moves.forEach(m=>game.move(m))}catch(e){game=new Chess()}}
 
 /* 엔진 */
-let engine,ready=false,busy=false,queued=false,searchFen='',score=null;
+let engine,ready=false,busy=false,queued=false,searchFen='',lines=[];
 function startEngine(){
   engine=new Worker('stockfish-19-lite-single.js');
   engine.onmessage=e=>{
     const s=String(e.data);
     if(s==='uciok')engine.postMessage('isready');
     else if(s==='readyok'){ready=true;analyze()}
-    else if(s.startsWith('info')){const m=s.match(/score (cp|mate) (-?\d+)/);if(m)score={type:m[1],v:+m[2]}}
+    else if(s.startsWith('info')){
+      const m=s.match(/multipv (\d+) score (cp|mate) (-?\d+)(?!.*bound).* pv (\S+)/);
+      if(m)lines[m[1]-1]={type:m[2],v:+m[3],move:m[4]};
+    }
     else if(s.startsWith('bestmove')){
       busy=false;
       if(queued){queued=false;analyze();return}
       if(searchFen!==game.fen())return;
-      const u=s.split(' ')[1];
-      best={from:u.slice(0,2),to:u.slice(2,4),promotion:u[4],score};
+      let u=s.split(' ')[1],chosen=lines[0];
+      if($('high').checked){const c=pick(game,lines);if(c){u=c.move;chosen=c}}
+      best={from:u.slice(0,2),to:u.slice(2,4),promotion:u[4],score:chosen};
       render();
     }
   };
@@ -98,7 +105,8 @@ function analyze(){
   if(!ready)return render();
   if(busy){queued=true;engine.postMessage('stop');return render()}
   if(!game.isGameOver()&&game.turn()===me){
-    busy=true;searchFen=game.fen();score=null;
+    busy=true;searchFen=game.fen();lines=[];
+    engine.postMessage('setoption name MultiPV value '+($('high').checked?8:1));
     engine.postMessage('position fen '+searchFen);
     engine.postMessage('go movetime 1500');
   }
@@ -206,6 +214,7 @@ function newGame(c){
 }
 $('newW').onclick=()=>newGame('w');
 $('newB').onclick=()=>newGame('b');
+$('high').onchange=()=>{save();analyze()};
 $('auto').onchange=()=>{level=$('auto').checked?3:0;save();render()};
 load();level=$('auto').checked?3:0;render();startEngine();
 const after=()=>{sel=null;level=$('auto').checked?3:0;save();analyze()};
