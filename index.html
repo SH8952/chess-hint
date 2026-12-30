@@ -41,6 +41,7 @@ body.mini{padding:4px}
 .mini label,.mini #info,.mini footer{display:none}
 [hidden]{display:none!important}
 #syncMsg:empty{display:none}
+body.linked #newW,body.linked #newB{display:none}
 #syncRow:has(#link[hidden]){display:none}
 #syncMsg{font-size:13px;text-align:center;margin-top:4px;color:#b8c2d1}
 #calib{position:fixed;inset:0;background:#000d;display:none;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:8px;z-index:5}
@@ -53,11 +54,11 @@ body.mini{padding:4px}
 <div id="wrap"><div id="board"></div><svg id="arrow" viewBox="0 0 8 8"></svg></div>
 <div class="row"><button id="hint" class="main">힌트</button><button id="undo">되돌리기</button></div>
 <div class="row"><button id="newW">새 게임 (내가 백)</button><button id="newB">새 게임 (내가 흑)</button><button id="mini">미니 모드</button></div>
-<div class="row" id="syncRow"><button id="link" hidden>듀오링고 화면 연결</button><button id="recal" hidden>판 다시 지정</button></div>
+<div class="row" id="syncRow"><button id="link" hidden>듀오링고 화면 연결</button><button id="recal" hidden>판 다시 지정</button><button id="find" hidden>체스판 자동 찾기</button></div>
 <div id="syncMsg"></div>
 <label><input type="checkbox" id="auto"> 정답을 바로 보기</label>
 <div id="info"></div>
-<div id="calib"><div id="calibText"></div><canvas id="calibCanvas"></canvas><div class="row"><button id="calibRetry">다시 찍기</button><button id="calibOk" class="main">확인</button></div></div>
+<div id="calib"><div id="calibText"></div><canvas id="calibCanvas"></canvas><div class="row"><button id="calibAuto">체스판 자동 찾기</button><button id="calibRetry">다시 찍기</button><button id="calibOk" class="main">확인</button></div></div>
 <div id="promo"><div><button data-p="q">퀸</button><button data-p="r">룩</button><button data-p="b">비숍</button><button data-p="n">나이트</button></div></div>
 <footer>엔진: <a href="LICENSE-stockfish.txt">Stockfish.js (GPLv3)</a> · <a href="https://github.com/nmrugg/stockfish.js">소스</a> · <a href="LICENSE-chessjs.txt">chess.js</a></footer>
 <script type="module">

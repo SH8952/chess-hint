@@ -1,5 +1,6 @@
 // 듀오링고 화면(공유 영상)을 읽어 수를 자동 반영한다. 보기만 하며, 영상은 어디에도 전송하지 않는다.
 import {Chess} from './chess.js';
+import {findBoard} from './board.js';
 
 export function initSync(api){
   const $=id=>document.getElementById(id);
@@ -104,26 +105,34 @@ export function initSync(api){
       if(pts.length===2){const[[x1,y1],[x2,y2]]=pts;
         for(let i=0;i<=8;i++){const x=x1+(x2-x1)*i/8,y=y1+(y2-y1)*i/8;g.beginPath();g.moveTo(x,y1);g.lineTo(x,y2);g.moveTo(x1,y);g.lineTo(x2,y);g.stroke()}}
       $('calibOk').disabled=pts.length!==2;
-      $('calibText').textContent=['① 체스판(칸)의 왼쪽 위 모서리를 클릭하세요','② 체스판(칸)의 오른쪽 아래 모서리를 클릭하세요','초록 선이 칸에 맞으면 확인을 누르세요'][pts.length];
+      $('calibText').textContent=note||['① 체스판(칸)의 왼쪽 위 모서리를 클릭하세요','② 체스판(칸)의 오른쪽 아래 모서리를 클릭하세요','초록 선이 칸에 맞으면 확인을 누르세요'][pts.length];
     };
+    let note='';
+    const auto=()=>{
+      const a=findBoard(shot.getContext('2d').getImageData(0,0,shot.width,shot.height).data,shot.width,shot.height);
+      if(a){pts=[[a.x*c.width,a.y*c.height],[(a.x+a.w)*c.width,(a.y+a.h)*c.height]];note='체스판을 찾았습니다. 초록 선이 칸에 맞으면 확인을 누르세요'}
+      else{pts=[];note='자동으로 찾지 못했습니다. 칸의 왼쪽 위 → 오른쪽 아래 모서리를 클릭하세요'}
+      draw();
+    };
+    $('calibAuto').onclick=auto;
     c.onclick=e=>{
       const r=c.getBoundingClientRect();
       if(pts.length===2)pts=[];
-      pts.push([(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height]);draw();
+      note='';pts.push([(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height]);draw();
     };
-    $('calibRetry').onclick=()=>{pts=[];draw()};
+    $('calibRetry').onclick=()=>{pts=[];note='';draw()};
     $('calibOk').onclick=()=>{
       const[[x1,y1],[x2,y2]]=pts;
       area={x:Math.min(x1,x2)/c.width,y:Math.min(y1,y2)/c.height,w:Math.abs(x2-x1)/c.width,h:Math.abs(y2-y1)/c.height};
       try{localStorage.setItem('chessHintArea',JSON.stringify(area))}catch(e){}
       box.style.display='none';start();
     };
-    box.style.display='flex';draw();
+    box.style.display='flex';auto();
   }
-  function start(){prev='';same=0;unknownSince=0;clearInterval(timer);timer=setInterval(tick,200);$('recal').hidden=false;api.connected();say('🟢 화면 연결됨 · 자동 반영 중')}
+  function start(){prev='';same=0;unknownSince=0;clearInterval(timer);timer=setInterval(tick,200);$('recal').hidden=$('find').hidden=false;document.body.classList.add('linked');api.connected();say('🟢 화면 연결됨 · 자동 반영 중')}
   function stop(){
     clearInterval(timer);stream?.getTracks().forEach(t=>t.stop());stream=null;
-    $('link').textContent='듀오링고 화면 연결';$('recal').hidden=true;$('calib').style.display='none';say('');
+    $('link').textContent='듀오링고 화면 연결';$('recal').hidden=$('find').hidden=true;document.body.classList.remove('linked');$('calib').style.display='none';say('');
   }
   $('link').onclick=async()=>{
     if(stream)return stop();
@@ -137,4 +146,5 @@ export function initSync(api){
     area?start():calibrate();
   };
   $('recal').onclick=calibrate;
+  $('find').onclick=calibrate;
 }
