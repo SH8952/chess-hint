@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>체스 훈수</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,sans-serif;background:#161a20;color:#eee;padding:8px;max-width:520px;margin:auto}
+#status{font-size:17px;font-weight:700;text-align:center;padding:6px;min-height:36px}
+#wrap{position:relative;width:min(100%,62vh);margin:auto;aspect-ratio:1}
+#board{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);width:100%;height:100%;container-type:inline-size}
+.sq{display:flex;align-items:center;justify-content:center;font-size:9.5cqw;line-height:1;cursor:pointer;position:relative;user-select:none;-webkit-tap-highlight-color:transparent;font-family:"Segoe UI Symbol","Noto Sans Symbols2","DejaVu Sans",sans-serif}
+.l{background:#e9d9b6}.d{background:#a67c52}
+.w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 0 1px #000}.b{color:#111;text-shadow:0 0 1px #fff}
+.last{box-shadow:inset 0 0 0 100px rgba(255,230,0,.35)}
+.sel{box-shadow:inset 0 0 0 100px rgba(40,140,255,.55)}
+.risk{box-shadow:inset 0 0 0 3px #e02424}
+.from{box-shadow:inset 0 0 0 4px #15a34a}
+.dot::after{content:"";position:absolute;width:28%;height:28%;border-radius:50%;background:rgba(20,120,60,.6)}
+#arrow{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
+.row{display:flex;gap:6px;margin-top:8px}
+button{flex:1;padding:12px 4px;font-size:15px;border:0;border-radius:8px;background:#2f3846;color:#fff;cursor:pointer}
+button.main{background:#15803d;font-weight:700}
+button:disabled{opacity:.4}
+#info{background:#222936;border-radius:8px;padding:10px;margin-top:8px;font-size:15px;line-height:1.55;min-height:96px}
+#info .warn{color:#ff8a8a}
+label{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:14px}
+#promo{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:center;justify-content:center;padding:20px}
+#promo div{display:flex;gap:8px;width:100%;max-width:360px}
+footer{font-size:11px;color:#8b93a1;margin-top:12px;text-align:center}
+footer a{color:#8b93a1}
+</style>
+</head>
+<body>
+<div id="status">불러오는 중…</div>
+<div id="wrap"><div id="board"></div><svg id="arrow" viewBox="0 0 8 8"></svg></div>
+<div class="row"><button id="hint" class="main">힌트</button><button id="undo">되돌리기</button></div>
+<div class="row"><button id="newW">새 게임 (내가 백)</button><button id="newB">새 게임 (내가 흑)</button></div>
+<label><input type="checkbox" id="auto"> 정답을 바로 보기</label>
+<div id="info"></div>
+<div id="promo"><div><button data-p="q">퀸</button><button data-p="r">룩</button><button data-p="b">비숍</button><button data-p="n">나이트</button></div></div>
+<footer>엔진: <a href="LICENSE-stockfish.txt">Stockfish.js (GPLv3)</a> · <a href="https://github.com/nmrugg/stockfish.js">소스</a> · <a href="LICENSE-chessjs.txt">chess.js</a></footer>
+<script type="module">
+import {Chess} from './chess.js';
+const $=id=>document.getElementById(id);
+const GLYPH={p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'},NAME={p:'폰',n:'나이트',b:'비숍',r:'룩',q:'퀸',k:'킹'},VAL={p:1,n:3,b:3,r:5,q:9,k:100};
+let game=new Chess(),me='w',sel=null,best=null,level=0,pending=null;
+
+/* 저장 */
+function save(){try{localStorage.setItem('chessHint',JSON.stringify({me,auto:$('auto').checked,moves:game.history()}))}catch(e){}}
+function load(){try{const s=JSON.parse(localStorage.getItem('chessHint'));if(!s)return;me=s.me;$('auto').checked=s.auto;s.moves.forEach(m=>game.move(m))}catch(e){game=new Chess()}}
+
+/* 엔진 */
+let engine,ready=false,busy=false,queued=false,searchFen='',score=null;
+function startEngine(){
+  engine=new Worker('stockfish-19-lite-single.js');
+  engine.onmessage=e=>{
+    const s=String(e.data);
+    if(s==='uciok')engine.postMessage('isready');
+    else if(s==='readyok'){ready=true;analyze()}
+    else if(s.startsWith('info')){const m=s.match(/score (cp|mate) (-?\d+)/);if(m)score={type:m[1],v:+m[2]}}
+    else if(s.startsWith('bestmove')){
+      busy=false;
+      if(queued){queued=false;analyze();return}
+      if(searchFen!==game.fen())return;
+      const u=s.split(' ')[1];
+      best={from:u.slice(0,2),to:u.slice(2,4),promotion:u[4],score};
+      render();
+    }
+  };
+  engine.onerror=()=>{$('info').textContent='엔진을 불러오지 못했습니다. 새로고침해 주세요.'};
+  engine.postMessage('uci');
+}
+function analyze(){
+  best=null;
+  if(!ready)return render();
+  if(busy){queued=true;engine.postMessage('stop');return render()}
+  if(!game.isGameOver()&&game.turn()===me){
+    busy=true;searchFen=game.fen();score=null;
+    engine.postMessage('position fen '+searchFen);
+    engine.postMessage('go movetime 1500');
+  }
+  render();
+}
+
+/* 위험한 말: 공격받는데 지키는 말이 없거나, 더 싼 말에게 공격받는 경우 */
+function threatened(g,color){
+  const foe=color==='w'?'b':'w',out=[];
+  for(const row of g.board())for(const p of row){
+    if(!p||p.color!==color||p.type==='k')continue;
+    const att=g.attackers(p.square,foe);
+    if(!att.length)continue;
+    const cheapest=Math.min(...att.map(s=>VAL[g.get(s).type]));
+    if(!g.attackers(p.square,color).length||cheapest<VAL[p.type])out.push(p);
+  }
+  return out;
+}
+function reason(mv){
+  const g=new Chess(game.fen()),m=g.move(mv),r=[];
+  if(g.isCheckmate())return '이 수로 체크메이트! 바로 이깁니다.';
+  if(m.captured)r.push('상대 '+NAME[m.captured]+'을(를) 잡습니다');
+  if(m.promotion)r.push('폰이 '+NAME[m.promotion]+'(으)로 승급합니다');
+  if(m.san.startsWith('O-O'))r.push('캐슬링으로 킹을 안전하게 숨깁니다');
+  if(g.inCheck())r.push('체크를 걸어 상대 킹을 압박합니다');
+  if(threatened(game,me).some(p=>p.square===m.from))r.push('위험에 처한 '+NAME[m.piece]+'을(를) 피합니다');
+  const targets=g.board().flat().filter(p=>p&&p.color!==me&&p.type!=='p'&&g.attackers(p.square,me).includes(m.to)&&(p.type==='k'||VAL[p.type]>VAL[m.piece]));
+  if(targets.length>1)r.push('두 개를 동시에 노리는 포크입니다');
+  if(!r.length&&'nb'.includes(m.piece)&&m.from[1]===(me==='w'?'1':'8'))r.push(NAME[m.piece]+'을(를) 밖으로 꺼내 전개합니다');
+  if(!r.length&&['d4','d5','e4','e5'].includes(m.to))r.push('중앙을 차지합니다');
+  return r.length?r.join(', ')+'.':'엔진이 가장 유리한 자리로 판단한 수입니다.';
+}
+function evalText(s){
+  if(!s)return '';
+  if(s.type==='mate')return s.v>0?`🏆 ${s.v}수 안에 체크메이트할 수 있습니다!`:`⚠️ 상대에게 ${-s.v}수 안에 체크메이트당할 수 있습니다.`;
+  const v=s.v/100;
+  return '형세: '+(v>3?'크게 유리':v>1?'유리':v>-1?'비슷함':v>-3?'불리':'크게 불리');
+}
+
+/* 화면 */
+const squares=()=>{const a=[];for(let r=8;r>=1;r--)for(const f of 'abcdefgh')a.push(f+r);return me==='w'?a:a.reverse()};
+const xy=s=>{const i=squares().indexOf(s);return[i%8+.5,Math.floor(i/8)+.5]};
+function render(){
+  const over=game.isGameOver(),mine=!over&&game.turn()===me,last=game.history({verbose:true}).at(-1);
+  const risk=threatened(game,me),dests=sel?game.moves({square:sel,verbose:true}).map(m=>m.to):[];
+  const showFrom=mine&&best&&level>=2,showMove=mine&&best&&level>=3;
+  const b=$('board');b.innerHTML='';
+  for(const s of squares()){
+    const d=document.createElement('div'),p=game.get(s);
+    d.dataset.s=s;d.className='sq '+(((s.charCodeAt(0)-97)+ +s[1])%2?'d':'l');
+    if(last&&(s===last.from||s===last.to))d.classList.add('last');
+    if(mine&&(level>=1||$('auto').checked)&&risk.some(x=>x.square===s))d.classList.add('risk');
+    if(showFrom&&s===best.from)d.classList.add('from');
+    if(s===sel)d.classList.add('sel');
+    if(dests.includes(s))d.classList.add('dot');
+    if(p){const sp=document.createElement('span');sp.className=p.color;sp.textContent=GLYPH[p.type]+'\uFE0E';d.append(sp)}
+    b.append(d);
+  }
+  let arrow='';
+  if(showMove){const[x1,y1]=xy(best.from),[x2,y2]=xy(best.to),a=Math.atan2(y2-y1,x2-x1),hx=x2-.42*Math.cos(a),hy=y2-.42*Math.sin(a);
+    arrow=`<g opacity=".8" fill="#15a34a" stroke="#15a34a"><line x1="${x1}" y1="${y1}" x2="${hx}" y2="${hy}" stroke-width=".18"/><polygon points="${x2},${y2} ${hx+.25*Math.sin(a)},${hy-.25*Math.cos(a)} ${hx-.25*Math.sin(a)},${hy+.25*Math.cos(a)}" stroke="none"/></g>`}
+  $('arrow').innerHTML=arrow;
+  $('status').textContent=over?(game.isCheckmate()?(game.turn()===me?'체크메이트 — 졌습니다':'🎉 체크메이트 — 이겼습니다!'):'무승부입니다'):
+    !ready?'엔진 준비 중…':mine?(best?'내 차례':'내 차례 · 계산 중…')+(game.inCheck()?' · 체크!':''):'오스카가 둔 수를 옮겨 주세요';
+  $('hint').disabled=!mine||!best||level>=3;
+  $('hint').textContent=['힌트 1: 위험 확인','힌트 2: 움직일 말','힌트 3: 정답 보기','정답 표시 중'][level];
+  $('undo').disabled=!game.history().length;
+  const info=[];
+  if(mine){
+    if((level>=1||$('auto').checked))info.push(risk.length?`<span class="warn">⚠️ 위험한 내 말: ${risk.map(p=>NAME[p.type]+'('+p.square+')').join(', ')}</span>`:'지금 당장 위험한 말은 없어 보입니다.');
+    if(showFrom)info.push(`움직일 말: <b>${NAME[game.get(best.from).type]} (${best.from})</b>`);
+    if(showMove){info.push(`추천: <b>${best.from} → ${best.to}${best.promotion?' ('+NAME[best.promotion]+' 승급)':''}</b><br>${reason({from:best.from,to:best.to,promotion:best.promotion})}`,evalText(best.score))}
+    if(!info.length)info.push('먼저 스스로 생각해 보고, 막히면 힌트를 눌러 주세요.');
+  }else if(!over)info.push('오스카의 말을 누른 다음, 옮겨 간 칸을 누르세요.');
+  $('info').innerHTML=info.join('<br>');
+}
+function play(from,to,promotion){
+  game.move({from,to,promotion});sel=null;level=$('auto').checked?3:0;save();analyze();
+}
+$('board').onclick=e=>{
+  const s=e.target.closest('.sq')?.dataset.s;if(!s||game.isGameOver())return;
+  if(sel){
+    const m=game.moves({square:sel,verbose:true}).find(m=>m.to===s);
+    if(m){
+      if(m.promotion){const from=sel;$('promo').style.display='flex';$('promo').onclick=ev=>{const p=ev.target.dataset.p;$('promo').style.display='none';if(p)play(from,s,p);else{sel=null;render()}};return}
+      return play(sel,s);
+    }
+  }
+  const p=game.get(s);sel=p&&p.color===game.turn()&&s!==sel?s:null;render();
+};
+$('hint').onclick=()=>{level++;render()};
+$('undo').onclick=()=>{game.undo();sel=null;level=$('auto').checked?3:0;save();analyze()};
+function newGame(c){
+  if(game.history().length&&!confirm('진행 중인 판을 지우고 새로 시작할까요?'))return;
+  me=c;game=new Chess();sel=null;level=$('auto').checked?3:0;save();analyze();
+}
+$('newW').onclick=()=>newGame('w');
+$('newB').onclick=()=>newGame('b');
+$('auto').onchange=()=>{level=$('auto').checked?3:0;save();render()};
+load();level=$('auto').checked?3:0;render();startEngine();
+</script>
+</body>
+</html>
